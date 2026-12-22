@@ -1,0 +1,7 @@
+numpy
+matplotlib
+# GPU part (training / sampling)
+vllm==0.34.0
+torch
+transformers
+peft

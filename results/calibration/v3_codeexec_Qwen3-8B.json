@@ -1,0 +1,104 @@
+{
+ "model": "Qwen3-8B",
+ "seconds": 1403.1,
+ "gen_tokens": 6861804,
+ "cells": [
+  {
+   "family": "codeexec",
+   "level": 1,
+   "mean_p": 1.0,
+   "frac_p0": 0.0,
+   "frac_p1": 1.0,
+   "mid_band": 0.0,
+   "tok_mean": 365,
+   "tok_p95": 489,
+   "trunc_rate": 0.0,
+   "no_answer_rate": 0.0
+  },
+  {
+   "family": "codeexec",
+   "level": 2,
+   "mean_p": 0.988,
+   "frac_p0": 0.0,
+   "frac_p1": 0.92,
+   "mid_band": 0.06,
+   "tok_mean": 545,
+   "tok_p95": 752,
+   "trunc_rate": 0.0,
+   "no_answer_rate": 0.0
+  },
+  {
+   "family": "codeexec",
+   "level": 3,
+   "mean_p": 0.964,
+   "frac_p0": 0.0,
+   "frac_p1": 0.68,
+   "mid_band": 0.12,
+   "tok_mean": 890,
+   "tok_p95": 1184,
+   "trunc_rate": 0.0,
+   "no_answer_rate": 0.0
+  },
+  {
+   "family": "codeexec",
+   "level": 4,
+   "mean_p": 0.945,
+   "frac_p0": 0.0,
+   "frac_p1": 0.68,
+   "mid_band": 0.16,
+   "tok_mean": 1031,
+   "tok_p95": 1565,
+   "trunc_rate": 0.0,
+   "no_answer_rate": 0.0
+  },
+  {
+   "family": "codeexec",
+   "level": 5,
+   "mean_p": 0.786,
+   "frac_p0": 0.0,
+   "frac_p1": 0.28,
+   "mid_band": 0.6,
+   "tok_mean": 1293,
+   "tok_p95": 1809,
+   "trunc_rate": 0.01,
+   "no_answer_rate": 0.01
+  },
+  {
+   "family": "codeexec",
+   "level": 6,
+   "mean_p": 0.752,
+   "frac_p0": 0.0,
+   "frac_p1": 0.32,
+   "mid_band": 0.58,
+   "tok_mean": 1348,
+   "tok_p95": 2048,
+   "trunc_rate": 0.056,
+   "no_answer_rate": 0.055
+  },
+  {
+   "family": "codeexec",
+   "level": 7,
+   "mean_p": 0.83,
+   "frac_p0": 0.0,
+   "frac_p1": 0.38,
+   "mid_band": 0.5,
+   "tok_mean": 1254,
+   "tok_p95": 1779,
+   "trunc_rate": 0.015,
+   "no_answer_rate": 0.015
+  },
+  {
+   "family": "codeexec",
+   "level": 8,
+   "mean_p": 0.284,
+   "frac_p0": 0.34,
+   "frac_p1": 0.06,
+   "mid_band": 0.5,
+   "tok_mean": 1851,
+   "tok_p95": 2048,
+   "trunc_rate": 0.52,
+   "no_answer_rate": 0.514
+  }
+ ],
+ "tok_per_s": 4890
+}
