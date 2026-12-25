@@ -91,6 +91,10 @@ def make_task(family: str, level: int, split: str, index: int) -> Task:
 
 def make_tasks(family: str, levels, split: str, n_per_level: int) -> list[Task]:
     """n unique problems per level; duplicates within a split are skipped deterministically."""
+    from .bench import BENCH_FAMILIES, bench_tasks
+
+    if family in BENCH_FAMILIES:  # real problems keep their own level mix; only the total matters
+        return bench_tasks(family, split, len(tuple(levels)) * n_per_level)
     out: list[Task] = []
     for lv in levels:
         seen: set[str] = set()

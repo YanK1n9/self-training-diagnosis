@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from loop.metrics import logit_p, score_problem, summarize  # noqa: E402
-from loop.select import build_sft_data, mv_select, star_select  # noqa: E402
+from loop.select import LOW_LABEL_LOOPS, build_sft_data, gate_threshold, is_labelled, mv_select, star_select  # noqa: E402
 from tasks import make_task  # noqa: E402
 
 
@@ -30,6 +30,12 @@ class TestSelect(unittest.TestCase):
         r = row(self.t, [self.ok, self.ok], finish=["length", "stop"])
         self.assertEqual(star_select(self.t, r["texts"], r["finish"])["keep"], [1])
 
+    def test_self_keeps_wrong_answers_but_not_truncated(self):
+        r = row(self.t, [self.ok, self.bad, self.ok], finish=["length", "stop", "stop"])
+        data, st = build_sft_data([self.t], [r], "self")
+        self.assertEqual([d["completion"] for d in data], r["texts"][1:])
+        self.assertEqual(st["data_precision"], 0.5)
+
     def test_mv_follows_plurality_even_if_wrong(self):
         r = row(self.t, [self.bad, self.bad, self.bad, self.ok, self.ok])
         s = mv_select(self.t, r["texts"], r["finish"], vote_k=5)
@@ -50,6 +56,37 @@ class TestSelect(unittest.TestCase):
         self.assertEqual(st["data_precision"], 0.5)
         data, st = build_sft_data([self.t, t2], rows, "star")
         self.assertEqual(st["data_precision"], 1.0)
+
+
+class TestLowLabel(unittest.TestCase):
+    def pool(self, n_ok):
+        """20 problems (first 6 labelled); n_ok(i) of 16 samples right, the rest agree on one wrong answer."""
+        ts = [make_task("arith", 3, "train", i) for i in range(20)]
+        return ts, [row(t, [int(t.answer)] * n_ok(i) + [int(t.answer) + 7] * (16 - n_ok(i))) for i, t in enumerate(ts)]
+
+    def test_gate_threshold_calibrated_and_abstains(self):
+        v = [2, 4, 6, 8, 10, 12, 14, 16] * 6
+        th, p = gate_threshold(v, [x >= 9 for x in v], v)
+        self.assertTrue(6 <= th <= 12 and p >= 0.9)
+        self.assertEqual(gate_threshold(v, [False] * len(v), v), (None, None))
+
+    def test_unlabelled_truth_never_affects_selection(self):
+        import dataclasses
+        ts, rows = self.pool(lambda i: 14 if i % 2 else 3)
+        fake = [t if is_labelled(t) else dataclasses.replace(t, answer=str(int(t.answer) + 1)) for t in ts]
+        for loop in LOW_LABEL_LOOPS:
+            a, _ = build_sft_data(ts, rows, loop)
+            b, _ = build_sft_data(fake, rows, loop)
+            self.assertEqual([(d["uid"], d["completion"]) for d in a], [(d["uid"], d["completion"]) for d in b], loop)
+
+    def test_arms(self):
+        ts, rows = self.pool(lambda i: 3)  # consensus is always wrong
+        kept = {l: build_sft_data(ts, rows, l) for l in LOW_LABEL_LOOPS}
+        self.assertEqual(kept["hi"][1]["data_precision"], 0.0)
+        for l in ("lab", "gate"):  # the gate abstains, only verified data remains
+            self.assertEqual(kept[l][1]["data_precision"], 1.0)
+            self.assertEqual(kept[l][1]["n_problems_kept"], 6)
+        self.assertEqual(kept["hilab"][1]["n_problems_kept"], 20)
 
 
 class TestMetrics(unittest.TestCase):

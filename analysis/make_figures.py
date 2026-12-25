@@ -37,6 +37,11 @@ def line(ax, d, color, label=None, ls="-"):
     ax.plot(list(d), list(d.values()), color=color, ls=ls, label=label, solid_capstyle="round")
 
 
+def delta(v: dict) -> float:
+    """Points gained: mean accuracy of rounds 6-8 minus round 0."""
+    return 100 * (sum(v["acc"][6:9]) / 3 - v["acc"][0])
+
+
 def save(fig, name):
     fig.tight_layout()
     fig.savefig(ROOT / "docs" / name, dpi=160, facecolor="white")
@@ -96,6 +101,45 @@ def main() -> None:
     axs[1].legend(loc="lower right", fontsize=9)
     save(fig, "4_external_dose.png")
 
+    bv = json.loads((ROOT / "results" / "benchmark_verdicts.json").read_text())
+    d = lambda arm, fam: [delta(bv[f"0.6B-{arm.format(s)}"][fam]) for s in (0, 1)]  # noqa: E731
+
+    def dots(ax, rows, fam, title):
+        for i, (name, arm, hl) in enumerate(rows):
+            v = d(arm, fam)
+            ax.plot(v, [i, i], color=BLUE if hl else "#8f8f8f", lw=2, marker="o", ms=8, mec="white", mew=1)
+            ax.annotate(f"{v[0]:+.1f} / {v[1]:+.1f}", (1.02, i), xycoords=("axes fraction", "data"), va="center", fontsize=9, color=MUTED)
+        ax.axvline(0, color="#8f8f8f", lw=1)
+        ax.set(title=title, xlabel="change from round 0, points (dot = seed)", ylim=(len(rows) - 0.5, -0.5))
+        ax.set_yticks(range(len(rows)), [r[0] for r in rows])
+        ax.grid(False, axis="y")
+        ax.grid(True, axis="x")
+
+    fig, axs = plt.subplots(1, 2, figsize=(11, 3.4))
+    dots(axs[0], [("verifier-filtered, lr 1e-4", "star-fresh-s{}-bench", False), ("+ samples drawn at T=1", "star-fresh-s{}-bench-t1", False),
+                  ("+ no filter", "self-fresh-s{}-bench", False), ("+ samples from base model", "star-fresh-s{}-bench-base", True),
+                  ("+ lr 3e-5", "star-fresh-s{}-bench-lr3", True)], "math", "MATH: one change at a time")
+    axs[0].set_xlim(-11, 5)
+    dots(axs[1], [("100% labels", "star-fresh-s{}-bench-lr3", False), ("10% labels only", "lab-fresh-s{}-bench-lr3", True),
+                  ("10% labels + gated votes", "gate-fresh-s{}-bench-lr3", False), ("majority vote, no labels", "mv-fresh-s{}-bench-lr3", False)],
+         "all", "GSM8K + MATH: label budget at lr 3e-5")
+    axs[1].set_xlim(-2, 5)
+    save(fig, "5_benchmarks.png")
+
+    low = json.loads((ROOT / "results" / "synth_low_lr_mv.json").read_text())
+    fig, axs = plt.subplots(1, 2, figsize=(9, 3.6))
+    for i in range(2):
+        r = low[f"Qwen3-0.6B-mv-fresh-s{i}-lr3"]
+        line(axs[0], {t: 100 * p for t, p in M06[i]["p"].items()}, ORANGE, None if i else "lr 1e-4 (2 seeds)")
+        axs[0].plot([int(t) for t in r["acc"]], [100 * p for p in r["acc"].values()], color=VIOLET, ls="--", marker="o", ms=5,
+                    label=None if i else "lr 3e-5 (2 seeds, dots = evaluated rounds)")
+        line(axs[1], {t: 100 * p for t, p in unan[f"Qwen3-0.6B-mv-fresh-s{i}"].items()}, ORANGE)
+        line(axs[1], {int(t): 100 * c / n for t, (n, c) in r["unanimous"].items()}, VIOLET, ls="--")
+    axs[0].set(title="Majority vote: accuracy (%)", xlabel="self-training round", ylim=(0, 40), xticks=range(0, 13, 3))
+    axs[1].set(title="Accuracy of unanimous answers (%)", xlabel="self-training round", ylim=(0, 105), xticks=range(0, 13, 3))
+    axs[0].legend(loc="lower left")
+    save(fig, "6_vote_learning_rate.png")
+
     pc = lambda v: f"{100 * v:.1f}%"  # noqa: E731
     for n, rs in (("0.6B star", S06), ("0.6B fixed", FIX), ("0.6B mv", M06), ("1.7B star", [S17]), ("1.7B mv", [M17])):
         for s, r in enumerate(rs):
@@ -107,6 +151,12 @@ def main() -> None:
         b, sel = sv["votes"][run], sv["selection"][run]
         print(run, "unanimous", [f"r{t} {pc(u[t])} (n={b[str(t)]['16'][0]})" for t in (1, 6, 12)],
               "training-data precision", [pc(sel[str(t)]["data_precision"]) for t in (1, 12)])
+    for r, v in bv.items():
+        print(f"benchmark {r}: all {delta(v['all']):+.1f}, gsm8k {delta(v['gsm8k']):+.1f}, math {delta(v['math']):+.1f} points; "
+              f"unanimous r1 {pc(v['unanimous_r1']['acc'])}, r8 {pc(v['unanimous_r8']['acc'])}")
+    for r, v in low.items():
+        print(f"synthetic {r}: {v['delta_pp']:+.2f} points; data precision {pc(v['data_precision']['1'])} -> {pc(v['data_precision']['12'])}; "
+              f"unanimous {pc(v['unanimous']['1'][1] / v['unanimous']['1'][0])} -> {pc(v['unanimous']['12'][1] / v['unanimous']['12'][0])}")
     allr = S06 + FIX + M06 + [S17, M17]
     nov = sum(1 for _ in (ROOT / "results" / "novelty.jsonl").open())
     print("chains", len(allr), "rounds", sum(max(r["p"]) for r in allr), "interventions", sum(r["n_iv"] for r in allr) + nov)

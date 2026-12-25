@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from loop.metrics import head_row, score_problem, summarize  # noqa: E402
-from loop.select import build_sft_data  # noqa: E402
+from loop.select import LOW_LABEL_LOOPS, build_sft_data  # noqa: E402
 from tasks import LEVELS, Task, make_tasks  # noqa: E402
 
 HOME = Path.home()
@@ -66,7 +66,7 @@ def run(cmd: list[str], log: Path) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="dir name under ~/checkpoints/hf, e.g. Qwen3-0.6B")
-    ap.add_argument("--loop", choices=["star", "mv"], required=True)
+    ap.add_argument("--loop", choices=["star", "mv", "self", *LOW_LABEL_LOOPS], required=True)
     ap.add_argument("--cond", choices=["fresh", "fixed"], default="fresh")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rounds", type=int, default=12)
@@ -84,10 +84,16 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--lora-r", type=int, default=64)
     ap.add_argument("--max-tokens", type=int, default=2048)
+    ap.add_argument("--train-temp", type=float, default=0.8, help="temperature of the samples trained on (eval stays 0.8)")
+    ap.add_argument("--train-top-p", type=float, default=0.95)
+    ap.add_argument("--sampler", choices=["prev", "base"], default="prev",
+                    help="who writes the training samples: the previous round's model, or always the base model (control)")
+    ap.add_argument("--eval-rounds", default="", help="evaluate only after these rounds, e.g. 0,4,6,7,8 (default: all)")
     ap.add_argument("--tag", default="", help="suffix for the run id, e.g. 'smoke'")
     a = ap.parse_args()
 
     fams = a.families.split(",")
+    eval_rounds = {int(x) for x in a.eval_rounds.split(",")} if a.eval_rounds else set(range(a.rounds + 1))
     key_rounds = {int(x) for x in a.key_rounds.split(",")}
     run_id = f"{a.model}-{a.loop}-{a.cond}-s{a.seed}" + (f"-{a.tag}" if a.tag else "")
     model_dir = str(HOME / "checkpoints/hf" / a.model)
@@ -123,6 +129,9 @@ def main() -> None:
     def record(rec: dict) -> None:
         with (ROOT / "results" / "chains.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
+        if "eval" not in rec:
+            print(f"[{run_id}] round {rec['round']:2d}  not evaluated  {rec['selection']}", flush=True)
+            return
         e = rec["eval"]["all"]
         print(f"[{run_id}] round {rec['round']:2d}  mean_p={e['mean_p']:.3f}  x={e['x']:+.3f}  "
               f"cov={e['coverage']:.3f}  mid={e['mid_band']:.3f}  trunc={e['trunc_rate']:.3f}  "
@@ -150,8 +159,9 @@ def main() -> None:
         if not samp.exists():
             cmd = [py, "-m", "loop.sample", "--model", model_dir, "--tasks", str(tasks_path), "--out", str(samp),
                    "--n", str(a.samples), "--max-tokens", str(a.max_tokens),
-                   "--seed", str(10_000 * a.seed + t), "--lora-rank", str(a.lora_r)]
-            s_info = run(cmd + (["--adapter", prev] if prev else []), log)
+                   "--seed", str(10_000 * a.seed + t), "--lora-rank", str(a.lora_r),
+                   "--temperature", str(a.train_temp), "--top-p", str(a.train_top_p)]
+            s_info = run(cmd + (["--adapter", prev] if prev and a.sampler == "prev" else []), log)
 
         sft, sel = build_sft_data(tasks, read_jsonl(samp), a.loop)
         sft_path = data / f"r{t:02d}_sft.jsonl"
@@ -170,7 +180,9 @@ def main() -> None:
         # training-set statistics of the round's own samples (data quality at x_{t-1})
         train_rows = [score_problem(tk, r) for tk, r in zip(tasks, read_jsonl(samp))]
         rec = {"run_id": run_id, "round": t, "selection": sel, "train_pool": summarize(train_rows)["all"],
-               "sample": s_info, "train": t_info, **evaluate(t, str(adapter)), "time": time.strftime("%F %T")}
+               "sample": s_info, "train": t_info, "time": time.strftime("%F %T")}
+        if t in eval_rounds:
+            rec.update(evaluate(t, str(adapter)))
         record(rec)
         done_marker(t).touch()
 

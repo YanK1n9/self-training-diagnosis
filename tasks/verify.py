@@ -6,6 +6,7 @@ from collections import Counter
 from fractions import Fraction
 from typing import Any
 
+from .bench import BENCH_FAMILIES, bench_answer, boxed
 from .common import Task, extract_answer, parse_int
 
 
@@ -18,6 +19,20 @@ def _verify_int(task: Task, completion: str) -> dict[str, Any]:
         return dict(correct=False, extracted=ext, parsed=None, reason="unparseable")
     ok = val == int(task.answer)
     return dict(correct=ok, extracted=ext, parsed=val, reason="ok" if ok else "wrong")
+
+
+def _verify_bench(task: Task, completion: str) -> dict[str, Any]:
+    ext = extract_answer(completion)
+    box = boxed(completion or "")
+    if box is not None and (ext is None or "boxed" in ext or "\\[" in ext or "$$" in ext):
+        ext = box  # many maths answers put only the box on the last line
+    if ext is None:
+        return dict(correct=False, extracted=None, parsed=None, reason="no_answer")
+    key, val = bench_answer(ext)
+    if not key:
+        return dict(correct=False, extracted=ext, parsed=None, reason="unparseable")
+    ok = val is not None and val == int(task.answer)
+    return dict(correct=ok, extracted=ext, parsed=key, reason="ok" if ok else "wrong")
 
 
 class _Invalid(Exception):
@@ -81,6 +96,8 @@ def _verify_countdown(task: Task, completion: str) -> dict[str, Any]:
 def verify(task: Task, completion: str) -> dict[str, Any]:
     if task.family in ("arith", "codeexec"):
         return _verify_int(task, completion)
+    if task.family in BENCH_FAMILIES:
+        return _verify_bench(task, completion)
     if task.family == "countdown":
         return _verify_countdown(task, completion)
     raise ValueError(task.family)
